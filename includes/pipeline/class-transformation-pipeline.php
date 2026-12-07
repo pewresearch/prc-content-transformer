@@ -13,7 +13,7 @@ namespace PRC\Platform\Content_Transformer\Pipeline;
 use PRC\Platform\Content_Transformer\Providers\Provider;
 use PRC\Platform\Content_Transformer\Providers\Provider_Registry;
 use PRC\Platform\Content_Transformer\Cache\Transformation_Cache;
-use PRC\Platform\Markdown_For_Agents\Markdown_Converter;
+use Content_For_Agents\Markdown_Converter;
 use WordPress\AiClient\AiClient;
 use WordPress\AiClient\Providers\Http\DTO\ApiKeyRequestAuthentication;
 use function WordPress\AI\get_ai_service;
@@ -74,7 +74,7 @@ class Transformation_Pipeline {
 			}
 		}
 
-		// Verify prc-markdown-for-agents is available.
+		// Verify the Content for Agents converter is available.
 		if ( ! class_exists( Markdown_Converter::class ) ) {
 			return new Transformation_Result(
 				'failed',
@@ -82,7 +82,7 @@ class Transformation_Pipeline {
 				$provider_slug,
 				0,
 				0,
-				'The prc-markdown-for-agents plugin is required but not active.'
+				'The Content for Agents plugin is required but not active.'
 			);
 		}
 
@@ -106,12 +106,23 @@ class Transformation_Pipeline {
 		// Signal the current provider slug to block-markdown callbacks so they
 		// can branch their output (e.g. charts emit a PNG image in email context
 		// rather than a data table).
-		do_action( 'prc_markdown_for_agents_set_context', $provider->get_slug() );
+		do_action( 'content_for_agents_set_context', $provider->get_slug() );
 
 		$converter = new Markdown_Converter();
 		$markdown  = $converter->post_to_markdown( $post );
 
-		do_action( 'prc_markdown_for_agents_clear_context' );
+		do_action( 'content_for_agents_clear_context' );
+
+		if ( is_wp_error( $markdown ) ) {
+			return new Transformation_Result(
+				'failed',
+				'',
+				$provider_slug,
+				0,
+				0,
+				sprintf( 'Post content could not be converted to markdown: %s', $markdown->get_error_message() )
+			);
+		}
 
 		if ( empty( $markdown ) ) {
 			return new Transformation_Result(
@@ -120,7 +131,7 @@ class Transformation_Pipeline {
 				$provider_slug,
 				0,
 				0,
-				'Post content could not be converted to markdown. Ensure the post type supports prc-markdown-for-agents.'
+				'Post content could not be converted to markdown. Ensure the post type supports content-for-agents.'
 			);
 		}
 
