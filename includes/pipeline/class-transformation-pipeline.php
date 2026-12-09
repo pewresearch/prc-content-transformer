@@ -16,8 +16,6 @@ use PRC\Platform\Content_Transformer\Cache\Transformation_Cache;
 use Content_For_Agents\Markdown_Converter;
 use WordPress\AiClient\AiClient;
 use WordPress\AiClient\Providers\Http\DTO\ApiKeyRequestAuthentication;
-use function WordPress\AI\get_ai_service;
-
 /**
  * Orchestrates the full content transformation flow:
  * post -> markdown -> prompt -> AI -> validate -> cache -> result.
@@ -427,22 +425,26 @@ class Transformation_Pipeline {
 		add_filter( 'http_request_timeout', $timeout_filter, 10, 2 );
 
 		try {
-			if ( function_exists( '\WordPress\AI\get_ai_service' ) ) {
-				$response = get_ai_service()
-					->create_textgen_prompt(
-						$user_prompt,
-						array(
-							'system_instruction' => $system_instruction,
-							'max_tokens'         => 8192,
-						)
-					)
-					->generate_text();
-			} else {
-				$response = AiClient::prompt( $user_prompt )
-					->usingSystemInstruction( $system_instruction )
-					->usingMaxTokens( 8192 )
-					->generateText();
+			if ( ! function_exists( 'wp_ai_client_prompt' ) ) {
+				throw new \RuntimeException( 'WP AI client is not available.' );
 			}
+
+			$builder = wp_ai_client_prompt( $user_prompt );
+			if ( is_wp_error( $builder ) ) {
+				throw new \RuntimeException( $builder->get_error_message() );
+			}
+
+			$models = function_exists( '\WordPress\AI\get_preferred_models_for_text_generation' )
+				? \WordPress\AI\get_preferred_models_for_text_generation()
+				: array();
+			if ( is_array( $models ) && array() !== $models ) {
+				$builder = $builder->using_model_preference( ...$models );
+			}
+
+			$response = $builder
+				->using_system_instruction( $system_instruction )
+				->using_max_tokens( 8192 )
+				->generate_text();
 
 			if ( is_wp_error( $response ) ) {
 				throw new \RuntimeException( $response->get_error_message() );
